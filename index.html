@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Tailscale Key</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+<link rel="icon" type="image/png" sizes="512x512" href="/icons/icon-512.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#0e1116">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="TS Key">
+<style>
+  :root { --bg:#0e1116; --card:#171b22; --fg:#e6edf3; --muted:#8b949e; --acc:#3fb950; --err:#f85149; --bd:#2a313c; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; background:var(--bg); color:var(--fg);
+         font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; padding:16px; }
+  main { width:100%; max-width:560px; background:var(--card); border:1px solid var(--bd); border-radius:14px; padding:24px; }
+  h1 { margin:0 0 4px; font-size:1.25rem; }
+  p.sub { margin:0 0 20px; color:var(--muted); font-size:.9rem; }
+  input, button { font:inherit; border-radius:8px; border:1px solid var(--bd); padding:10px 12px; }
+  input { width:100%; background:var(--bg); color:var(--fg); margin-top:6px; }
+  button { background:var(--acc); color:#04120a; font-weight:600; cursor:pointer; border:0; }
+  button.ghost { background:transparent; color:var(--fg); border:1px solid var(--bd); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .row { display:flex; gap:8px; margin-top:14px; }
+  .row > * { flex:1; }
+  code.key { display:block; word-break:break-all; background:var(--bg); border:1px solid var(--bd); border-radius:8px;
+             padding:12px; margin-top:6px; font-size:.85rem; user-select:all; }
+  label { font-size:.8rem; color:var(--muted); display:block; margin-top:16px; }
+  .err { color:var(--err); margin-top:10px; min-height:1.2em; font-size:.9rem; }
+  .meta { color:var(--muted); font-size:.85rem; margin-top:8px; }
+  .hidden { display:none; }
+  .link { background:none; border:none; color:#58a6ff; cursor:pointer; padding:0; font-size:.85rem; text-decoration:underline; }
+  .switch { margin-top:16px; text-align:center; color:var(--muted); font-size:.85rem; }
+  .top { display:flex; justify-content:space-between; align-items:center; }
+  @media (max-width:420px){ .row{flex-direction:column;} }
+</style>
+</head>
+<body>
+<main>
+
+  <!-- LOGIN -->
+  <section id="login">
+    <h1>Log in</h1>
+    <p class="sub">Use your account to generate a Tailscale key.</p>
+    <label>Email</label>
+    <input id="li_email" type="email" autocomplete="email">
+    <label>Password</label>
+    <input id="li_pw" type="password" autocomplete="current-password">
+    <div class="row"><button id="li_go">Log in</button></div>
+    <div class="switch">No account? <button class="link" id="to_signup">Sign up</button></div>
+  </section>
+
+  <!-- SIGNUP -->
+  <section id="signup" class="hidden">
+    <h1>Create account</h1>
+    <p class="sub">Your email must be on the approved list. We'll send a 4-digit code (valid 15 minutes) to verify it — check your junk/spam folder if it doesn't show up in your inbox.</p>
+    <label>Email</label>
+    <input id="su_email" type="email" autocomplete="email">
+    <label>Password (min 8 characters)</label>
+    <input id="su_pw" type="password" autocomplete="new-password">
+    <label>Confirm password</label>
+    <input id="su_pw2" type="password" autocomplete="new-password">
+    <div class="row"><button id="su_go">Create account</button></div>
+    <div class="switch">Already have an account? <button class="link" id="to_login">Log in</button></div>
+  </section>
+
+  <!-- OTP -->
+  <section id="otp" class="hidden">
+    <h1>Check your email</h1>
+    <p class="sub" id="otp_sub">Enter the 4-digit code we sent.</p>
+    <label>Code</label>
+    <input id="otp_code" inputmode="numeric" maxlength="4" placeholder="0000">
+    <div class="row">
+      <button id="otp_go">Verify</button>
+      <button id="otp_resend" class="ghost">Resend code</button>
+    </div>
+    <p class="meta">Don't see it? Check your junk/spam folder — first-time codes often land there.</p>
+    <div class="switch"><button class="link" id="otp_back">Use a different email</button></div>
+  </section>
+
+  <!-- KEY -->
+  <section id="result" class="hidden">
+    <div class="top">
+      <h1>Tailscale auth key</h1>
+      <button class="ghost" id="logout" style="padding:6px 10px;">Log out</button>
+    </div>
+    <p class="sub" id="key_sub">Single-use key, valid for 24 hours.</p>
+    <label>Auth key</label>
+    <code class="key" id="key"></code>
+    <div class="row">
+      <button id="copy">Copy key</button>
+      <button id="new" class="ghost">New key now</button>
+    </div>
+    <label>Command</label>
+    <code class="key" id="cmd"></code>
+    <div class="row"><button id="copycmd" class="ghost">Copy command</button></div>
+    <div class="meta" id="meta"></div>
+  </section>
+
+  <div class="err" id="err"></div>
+</main>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var screens = ["login", "signup", "otp", "result"];
+  var timer = null;
+  var pendingSignup = null; // { email, password } kept in memory for "resend code"
+
+  function show(name) {
+    screens.forEach(function (s) { $(s).classList.toggle("hidden", s !== name); });
+    $("err").textContent = "";
+  }
+
+  function post(url, body) {
+    return fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body || {}),
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, status: r.status, j: j }; });
+    });
+  }
+
+  function setBusy(btn, busy) { btn.disabled = busy; }
+
+  function showKey(d) {
+    show("result");
+    $("key_sub").textContent = "Logged in as " + d.email + ". Single-use key, valid for 24 hours.";
+    $("key").textContent = d.key;
+    $("cmd").textContent = "sudo tailscale up --auth-key=" + d.key + " --accept-routes";
+    tick(d.expiresAt);
+  }
+
+  function tick(expiresAt) {
+    clearInterval(timer);
+    function upd() {
+      var left = expiresAt - Date.now();
+      if (left <= 0) {
+        clearInterval(timer);
+        $("meta").textContent = "Key expired. Click \"New key now\" for another.";
+        return;
+      }
+      var h = Math.floor(left / 3600000), m = Math.floor((left % 3600000) / 60000);
+      $("meta").textContent = "Expires in " + h + "h " + m + "m.";
+    }
+    upd();
+    timer = setInterval(upd, 30000);
+  }
+
+  function fetchKey() {
+    $("err").textContent = "";
+    post("/api/key", {}).then(function (x) {
+      if (!x.ok) {
+        $("err").textContent = x.j.error || "Failed";
+        if (x.status === 401) show("login");
+        return;
+      }
+      showKey(x.j);
+    }).catch(function () { $("err").textContent = "Network error"; });
+  }
+
+  function copy(text, btn) {
+    var done = function () { var o = btn.textContent; btn.textContent = "Copied"; setTimeout(function () { btn.textContent = o; }, 1200); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done);
+    else { var t = document.createElement("textarea"); t.value = text; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove(); done(); }
+  }
+
+  // --- Login ---
+  $("li_go").onclick = function () {
+    var email = $("li_email").value.trim();
+    var password = $("li_pw").value;
+    if (!email || !password) { $("err").textContent = "Enter email and password"; return; }
+    setBusy($("li_go"), true);
+    post("/api/login", { email: email, password: password }).then(function (x) {
+      setBusy($("li_go"), false);
+      if (!x.ok) { $("err").textContent = x.j.error || "Login failed"; return; }
+      fetchKey();
+    }).catch(function () { setBusy($("li_go"), false); $("err").textContent = "Network error"; });
+  };
+  $("to_signup").onclick = function () { show("signup"); };
+
+  // --- Signup ---
+  $("su_go").onclick = function () {
+    var email = $("su_email").value.trim();
+    var password = $("su_pw").value;
+    var password2 = $("su_pw2").value;
+    if (!email || !password) { $("err").textContent = "Enter email and password"; return; }
+    if (password !== password2) { $("err").textContent = "Passwords don't match"; return; }
+    setBusy($("su_go"), true);
+    post("/api/signup", { email: email, password: password }).then(function (x) {
+      setBusy($("su_go"), false);
+      if (!x.ok) { $("err").textContent = x.j.error || "Signup failed"; return; }
+      pendingSignup = { email: email, password: password };
+      $("otp_sub").textContent = "Enter the 4-digit code we sent to " + email + ".";
+      $("otp_code").value = "";
+      show("otp");
+    }).catch(function () { setBusy($("su_go"), false); $("err").textContent = "Network error"; });
+  };
+  $("to_login").onclick = function () { show("login"); };
+
+  // --- OTP ---
+  $("otp_go").onclick = function () {
+    if (!pendingSignup) { show("signup"); return; }
+    var otp = $("otp_code").value.trim();
+    if (!/^\d{4}$/.test(otp)) { $("err").textContent = "Enter the 4-digit code"; return; }
+    setBusy($("otp_go"), true);
+    post("/api/verify-otp", { email: pendingSignup.email, otp: otp }).then(function (x) {
+      setBusy($("otp_go"), false);
+      if (!x.ok) { $("err").textContent = x.j.error || "Verification failed"; return; }
+      pendingSignup = null;
+      fetchKey();
+    }).catch(function () { setBusy($("otp_go"), false); $("err").textContent = "Network error"; });
+  };
+  $("otp_resend").onclick = function () {
+    if (!pendingSignup) return;
+    setBusy($("otp_resend"), true);
+    post("/api/signup", pendingSignup).then(function (x) {
+      setBusy($("otp_resend"), false);
+      $("err").textContent = x.ok ? "" : (x.j.error || "Couldn't resend");
+      if (x.ok) { var o = $("otp_resend").textContent; $("otp_resend").textContent = "Sent"; setTimeout(function () { $("otp_resend").textContent = o; }, 1500); }
+    });
+  };
+  $("otp_back").onclick = function () { pendingSignup = null; show("signup"); };
+
+  // --- Key screen ---
+  $("copy").onclick = function () { copy($("key").textContent, $("copy")); };
+  $("copycmd").onclick = function () { copy($("cmd").textContent, $("copycmd")); };
+  $("new").onclick = fetchKey;
+  $("logout").onclick = function () {
+    post("/api/logout", {}).then(function () { show("login"); });
+  };
+
+  // On load: are we already logged in?
+  fetch("/api/me", { method: "GET" }).then(function (r) {
+    if (r.ok) fetchKey(); else show("login");
+  }).catch(function () { show("login"); });
+
+  // Register service worker so the page can be installed as an app.
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("/sw.js").catch(function () {});
+    });
+  }
+})();
+</script>
+</body>
+</html>
