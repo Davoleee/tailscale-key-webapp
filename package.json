@@ -2,8 +2,11 @@
   "name": "ts-key-page",
   "version": "1.0.0",
   "private": true,
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "dependencies": {
-    "nodemailer": "^6.9.14"
+    "nodemailer": "^6.9.14",
+    "qrcode": "^1.5.4"
   }
 }

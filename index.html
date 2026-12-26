@@ -84,6 +84,40 @@
     <div class="switch"><button class="link" id="otp_back">Use a different email</button></div>
   </section>
 
+  <!-- MFA CODE -->
+  <section id="mfa" class="hidden">
+    <h1>Two-step verification</h1>
+    <p class="sub">Open your authenticator app and enter the 6-digit code for Tailscale Key. Lost your phone? Enter a recovery code instead.</p>
+    <label>Code</label>
+    <input id="mfa_code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="123456">
+    <div class="row"><button id="mfa_go">Verify</button></div>
+    <div class="switch"><button class="link" id="mfa_back">Back to log in</button></div>
+  </section>
+
+  <!-- MFA SETUP -->
+  <section id="setup" class="hidden">
+    <h1>Set up authenticator app</h1>
+    <p class="sub">Scan this QR code with Google Authenticator, Microsoft Authenticator, Authy or similar, then enter the 6-digit code it shows. Don't share this QR code or key.</p>
+    <div style="text-align:center;margin:8px 0;"><img id="qr" alt="QR code" width="240" height="240" style="background:#fff;border-radius:8px;"></div>
+    <label>Can't scan? Enter this key manually</label>
+    <code class="key" id="mfa_secret"></code>
+    <label>6-digit code</label>
+    <input id="setup_code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456">
+    <div class="row"><button id="setup_go">Confirm and continue</button></div>
+    <div class="switch"><button class="link" id="setup_back">Cancel</button></div>
+  </section>
+
+  <!-- RECOVERY CODES -->
+  <section id="recovery" class="hidden">
+    <h1>Save your recovery codes</h1>
+    <p class="sub">Each code works once if you lose your authenticator. They are shown only now. Store them somewhere safe, not in this browser.</p>
+    <code class="key" id="rec_codes" style="white-space:pre-line;"></code>
+    <div class="row">
+      <button id="rec_copy" class="ghost">Copy codes</button>
+      <button id="rec_done">I've saved them</button>
+    </div>
+  </section>
+
   <!-- KEY -->
   <section id="result" class="hidden">
     <div class="top">
@@ -109,7 +143,8 @@
 <script>
 (function () {
   var $ = function (id) { return document.getElementById(id); };
-  var screens = ["login", "signup", "otp", "result"];
+  var screens = ["login", "signup", "otp", "mfa", "setup", "recovery", "result"];
+  var mfaToken = null; // short-lived token between password step and code step
   var timer = null;
   var pendingSignup = null; // { email, password } kept in memory for "resend code"
 
@@ -172,6 +207,66 @@
     else { var t = document.createElement("textarea"); t.value = text; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove(); done(); }
   }
 
+  // After the password step: go to code entry or authenticator enrolment.
+  function nextStep(j) {
+    mfaToken = j.token || null;
+    if (j.mfa) { $("mfa_code").value = ""; show("mfa"); $("mfa_code").focus(); }
+    else if (j.setup) { startSetup(); }
+    else fetchKey();
+  }
+  function backToLogin(msg) { mfaToken = null; show("login"); if (msg) $("err").textContent = msg; }
+
+  function startSetup() {
+    $("setup_code").value = "";
+    $("qr").removeAttribute("src");
+    $("mfa_secret").textContent = "Loading...";
+    show("setup");
+    post("/api/mfa-setup", { token: mfaToken }).then(function (x) {
+      if (!x.ok) { if (x.j.relogin) return backToLogin(x.j.error); $("err").textContent = x.j.error || "Setup failed"; return; }
+      $("qr").src = x.j.qr;
+      $("mfa_secret").textContent = x.j.secret.replace(/(.{4})/g, "$1 ").trim();
+    }).catch(function () { $("err").textContent = "Network error"; });
+  }
+
+  // --- MFA code entry ---
+  $("mfa_go").onclick = function () {
+    var code = $("mfa_code").value.trim();
+    if (!code) { $("err").textContent = "Enter your code"; return; }
+    setBusy($("mfa_go"), true);
+    post("/api/login-mfa", { token: mfaToken, code: code }).then(function (x) {
+      setBusy($("mfa_go"), false);
+      if (!x.ok) { if (x.j.relogin) return backToLogin(x.j.error); $("err").textContent = x.j.error || "Verification failed"; return; }
+      mfaToken = null;
+      fetchKey();
+    }).catch(function () { setBusy($("mfa_go"), false); $("err").textContent = "Network error"; });
+  };
+  $("mfa_code").onkeydown = function (e) { if (e.key === "Enter") $("mfa_go").click(); };
+  $("mfa_back").onclick = function () { backToLogin(); };
+
+  // --- MFA setup confirm ---
+  $("setup_go").onclick = function () {
+    var code = $("setup_code").value.trim();
+    if (!/^\d{3}\s?\d{3}$/.test(code)) { $("err").textContent = "Enter the 6-digit code"; return; }
+    setBusy($("setup_go"), true);
+    post("/api/mfa-enable", { token: mfaToken, code: code }).then(function (x) {
+      setBusy($("setup_go"), false);
+      if (!x.ok) {
+        if (x.j.relogin) return backToLogin(x.j.error);
+        if (x.j.restart) return startSetup();
+        $("err").textContent = x.j.error || "Verification failed"; return;
+      }
+      mfaToken = null;
+      $("rec_codes").textContent = x.j.recoveryCodes.join("\n");
+      show("recovery");
+    }).catch(function () { setBusy($("setup_go"), false); $("err").textContent = "Network error"; });
+  };
+  $("setup_code").onkeydown = function (e) { if (e.key === "Enter") $("setup_go").click(); };
+  $("setup_back").onclick = function () { backToLogin(); };
+
+  // --- Recovery codes ---
+  $("rec_copy").onclick = function () { copy($("rec_codes").textContent, $("rec_copy")); };
+  $("rec_done").onclick = function () { $("rec_codes").textContent = ""; fetchKey(); };
+
   // --- Login ---
   $("li_go").onclick = function () {
     var email = $("li_email").value.trim();
@@ -181,7 +276,8 @@
     post("/api/login", { email: email, password: password }).then(function (x) {
       setBusy($("li_go"), false);
       if (!x.ok) { $("err").textContent = x.j.error || "Login failed"; return; }
-      fetchKey();
+      $("li_pw").value = "";
+      nextStep(x.j);
     }).catch(function () { setBusy($("li_go"), false); $("err").textContent = "Network error"; });
   };
   $("to_signup").onclick = function () { show("signup"); };
@@ -215,7 +311,7 @@
       setBusy($("otp_go"), false);
       if (!x.ok) { $("err").textContent = x.j.error || "Verification failed"; return; }
       pendingSignup = null;
-      fetchKey();
+      nextStep(x.j);
     }).catch(function () { setBusy($("otp_go"), false); $("err").textContent = "Network error"; });
   };
   $("otp_resend").onclick = function () {

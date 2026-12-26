@@ -1,4 +1,4 @@
-const { redisGetJSON, redisCmd, verifyPassword, signSession, isValidEmail, bodyOf } = require("./_lib");
+const { redisGetJSON, redisCmd, verifyPassword, signPurposeToken, isValidEmail, bodyOf } = require("./_lib");
 
 const LOCK_THRESHOLD = 10;
 const LOCK_WINDOW_SECONDS = 15 * 60;
@@ -31,9 +31,11 @@ module.exports = async (req, res) => {
     }
 
     await redisCmd(["DEL", lockKey]);
-    const token = signSession({ email, exp: Date.now() + 12 * 3600 * 1000 });
-    res.setHeader("Set-Cookie", "session=" + token + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=" + 12 * 3600);
-    return res.status(200).json({ ok: true, email });
+    // Password is correct, but no session yet: a second factor is required.
+    if (user.mfa && user.mfa.secret) {
+      return res.status(200).json({ mfa: true, token: signPurposeToken(email, "mfa", 10 * 60 * 1000) });
+    }
+    return res.status(200).json({ setup: true, token: signPurposeToken(email, "setup", 10 * 60 * 1000) });
   } catch (e) {
     return res.status(500).json({ error: e.message });
   }

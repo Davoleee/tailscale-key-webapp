@@ -34,7 +34,7 @@ module.exports = async (req, res) => {
 
   const cookies = parseCookies(req.headers.cookie);
   const session = verifySession(cookies.session);
-  if (!session) {
+  if (!session || session.mfa !== true) {
     return res.status(401).json({ error: "Not logged in" });
   }
 

@@ -12,6 +12,8 @@ No framework, no build step.
 
 - Email/password signup, gated by an **allow-list** of approved emails
 - 4-digit OTP email verification (valid 15 minutes) sent via Gmail SMTP
+- Authenticator-app MFA (TOTP, RFC 6238) required on every login, with QR enrolment and 8 one-time recovery codes
+- TOTP secrets encrypted at rest (AES-256-GCM, key derived from `SESSION_SECRET`); wrong-code lockout and replay protection
 - Signed session cookies (HMAC, no external JWT library)
 - Login lockout after repeated failed attempts
 - Generates a real Tailscale auth key (24h expiry, single-use) via the
@@ -20,10 +22,10 @@ No framework, no build step.
 
 ## How it's built
 
-- `index.html` — the whole frontend (login / signup / OTP / key screens)
+- `index.html` — the whole frontend (login / signup / OTP / authenticator / key screens)
 - `api/*.js` — Vercel serverless functions (plain Node, CommonJS)
   - `_lib.js` — shared helpers (Redis, password hashing, OTP, sessions, email) — not a public route
-  - `signup.js`, `verify-otp.js`, `login.js`, `logout.js`, `me.js` — auth
+  - `signup.js`, `verify-otp.js`, `login.js`, `login-mfa.js`, `mfa-setup.js`, `mfa-enable.js`, `logout.js`, `me.js` — auth
   - `key.js` — mints the Tailscale auth key for the logged-in user
 - `manifest.json`, `sw.js`, `favicon.ico`, `icons/` — PWA bits
 - Data store: [Upstash Redis](https://upstash.com/) (REST API, no SDK)
@@ -53,6 +55,12 @@ environment variables (see `.env.example`).
    by step 2).
 6. Deploy. Visit your Vercel URL, sign up with an email on your allow-list,
    verify the OTP, and you'll get a fresh Tailscale key.
+
+## MFA notes
+
+- First login after signup (or after upgrading) walks the user through scanning a QR code and saving recovery codes.
+- Changing `SESSION_SECRET` invalidates stored authenticator secrets and recovery codes, so users would have to re-enrol (delete `mfa` from their `user:<email>` record in Redis).
+- MFA stops a shared password from working on its own. It can't stop someone who also shares their authenticator QR/key or codes.
 
 ## Notes / things to adapt
 

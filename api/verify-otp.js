@@ -1,4 +1,4 @@
-const { redisGetJSON, redisSetJSON, redisDel, signSession, isValidEmail, bodyOf, OTP_TTL_SECONDS } = require("./_lib");
+const { redisGetJSON, redisSetJSON, redisDel, signPurposeToken, isValidEmail, bodyOf, OTP_TTL_SECONDS } = require("./_lib");
 
 module.exports = async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
@@ -30,9 +30,7 @@ module.exports = async (req, res) => {
     await redisSetJSON("user:" + email, { passwordHash: pending.passwordHash, createdAt: Date.now() });
     await redisDel("pending:" + email);
 
-    const token = signSession({ email, exp: Date.now() + 12 * 3600 * 1000 });
-    res.setHeader("Set-Cookie", "session=" + token + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=" + 12 * 3600);
-    return res.status(200).json({ ok: true, email });
+    return res.status(200).json({ setup: true, token: signPurposeToken(email, "setup", 10 * 60 * 1000) });
   } catch (e) {
     return res.status(500).json({ error: e.message });
   }
